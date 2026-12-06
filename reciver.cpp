@@ -52,7 +52,65 @@ void wypisz_i_zapisz(const std::vector<std::unique_ptr<Ramka>>& gotowe_ramki){
         a->wypisz(std::cout);
     }
 }
+class maszynastanow{
+    enum class Stan{
+        oczekiwanie,
+        typ_sprawdz,
+        nic,
+        dlugosc_sprawdz,
+        dane,
+        suma
+    };
+    std::vector<uint8_t> gotowe;
+    uint8_t suma = 0;
+    Stan stan = Stan::oczekiwanie;
+    void reset(){
+        suma = 0;
+        gotowe.clear();
+        stan = Stan::oczekiwanie;
+    }
+    void ustawAA(){
+        suma = 0;
+        gotowe.clear();
+        gotowe.push_back(0xAA);
+        stan = Stan::typ_sprawdz;
+    }
+    public:
+    std::unique_ptr<Ramka> podaj_bajt(uint8_t b){
+        switch (stan){
+        case(Stan::oczekiwanie){
+            if (b ==0xAA){
+                gotowe.push_back(b);
+                stan = Stan::typ_sprawdz;
+                suma = suma+b;
+                break;
+            }
+            break;
+        }
+        case(stan::typ_sprawdz){
+            if(b==0x01||b==0x02||b==0x03){
+                gotowe.push_back(b)
+                stan = Stan::nic;
+                break;
+            }
+            if else(b==0xAA){
+                ustawAA();
+                break;
+            }
+            else{
+                reset();
+                break;
+            }
+        }
+        case(stan::nic){
 
+        }
+    }
+
+    }
+    
+
+}
 
 
 int main()

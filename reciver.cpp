@@ -57,17 +57,20 @@ class maszynastanow{
         oczekiwanie,
         typ_sprawdz,
         nic,
-        dlugosc_sprawdz,
         dane,
         suma
     };
     std::vector<uint8_t> gotowe;
     uint8_t suma = 0;
     Stan stan = Stan::oczekiwanie;
+    uint8_t dlugosc=0;
+    std::vector<std::unique_ptr<Ramka>> gotowe_ramki;
     void reset(){
         suma = 0;
         gotowe.clear();
+        dlugosc = 0;
         stan = Stan::oczekiwanie;
+
     }
     void ustawAA(){
         suma = 0;
@@ -75,25 +78,36 @@ class maszynastanow{
         gotowe.push_back(0xAA);
         stan = Stan::typ_sprawdz;
     }
+    void jakby_co(){
+        std::vector<uint8_t> kopia_bufora = gotowe;
+        reset();
+        for (uint8_t a=1;a<kopia_bufora.size();a++){
+            podaj_bajt(kopia_bufora[a]);
+        }
+
+
+    }
+
     public:
-    std::unique_ptr<Ramka> podaj_bajt(uint8_t b){
+    const std::vector<std::unique_ptr<Ramka>>& pobierz_ramki() const {
+    return gotowe_ramki;}
+    void podaj_bajt(uint8_t b){
         switch (stan){
-        case(Stan::oczekiwanie){
+        case(Stan::oczekiwanie):
             if (b ==0xAA){
-                gotowe.push_back(b);
-                stan = Stan::typ_sprawdz;
-                suma = suma+b;
+                ustawAA();
                 break;
             }
             break;
-        }
-        case(stan::typ_sprawdz){
+        
+        case(Stan::typ_sprawdz):
             if(b==0x01||b==0x02||b==0x03){
-                gotowe.push_back(b)
+                gotowe.push_back(b);
+                suma = suma+b;
                 stan = Stan::nic;
                 break;
             }
-            if else(b==0xAA){
+            else if(b==0xAA){
                 ustawAA();
                 break;
             }
@@ -101,65 +115,69 @@ class maszynastanow{
                 reset();
                 break;
             }
-        }
-        case(stan::nic){
-
-        }
+    
+        case(Stan::nic):
+            if (gotowe.size()==7){
+                gotowe.push_back(b);
+                suma = suma+b;
+                stan = Stan::dane;
+                break;
+            }
+            gotowe.push_back(b);
+            suma = suma+b;
+            break;
+        
+        case(Stan::dane):
+            gotowe.push_back(b);
+            suma = suma+b;
+            dlugosc++;
+            if (dlugosc==gotowe[7]){
+                
+                stan = Stan::suma;
+                dlugosc=0;
+            
+            }
+            break;
+        
+        case(Stan::suma):
+            gotowe.push_back(b);
+            if(b==suma){
+                switch(gotowe[1]){
+                    case(0x01):
+                        gotowe_ramki.push_back(std::make_unique<Ramka_temp>(gotowe));
+                        reset();
+                        break;
+                    case(0x02):
+                        gotowe_ramki.push_back(std::make_unique<Ramka_wilg>(gotowe));
+                        reset();
+                        break;
+                    case(0x03):
+                       gotowe_ramki.push_back(std::make_unique<Ramka_cisn>(gotowe));
+                        reset();
+                        break;   
+                }
+            }
+            else{
+                jakby_co();
+            }
+            
+        
     }
 
-    }
+    
     
 
 }
 
-
-int main()
-{
+};
+int main(){
+maszynastanow dekoder;
 std::ifstream strumien("test.bin", std::ios::binary);
 char c;
 std::vector<std::uint8_t> wczytane;
 while(strumien.get(c)){
-    wczytane.push_back(static_cast<uint8_t>(c));
+    dekoder.podaj_bajt(static_cast<uint8_t>(c));
 }
-std::size_t i=0;
-std::size_t dlugosc =0;
-std::uint8_t znak = 0;
-std::vector<std::unique_ptr<Ramka>> gotowe_ramki;
-while( i <  wczytane.size()){
-    znak = wczytane[i];
-    if (znak == 0xAA && i + 7 < wczytane.size() && (wczytane[i + 7] == 2 || wczytane[i + 7] == 4) && i + 8 + wczytane[i + 7] < wczytane.size()){
-        dlugosc = wczytane[i+7];
-        std::uint8_t suma=0;
-        for(std::size_t u=i+1; u<(i+dlugosc+8);u++){
-            suma=wczytane[u]+suma;
-        }
-        std::vector<uint8_t> dane;
-        if (suma == wczytane[i+8+dlugosc]){
-                for(std::size_t u=i;u<=(i+dlugosc+8);u++){
-                    dane.push_back(wczytane[u]);
-                }
-                switch(dane[1]){
-                    case(0x01):
-                        gotowe_ramki.push_back(std::make_unique<Ramka_temp>(dane));
-                        i=i+9+dlugosc;
-                        break;
-                    case(0x02):
-                        gotowe_ramki.push_back(std::make_unique<Ramka_wilg>(dane));
-                        i = i+9+dlugosc;
-                        break;
-                    case(0x03):
-                        gotowe_ramki.push_back(std::make_unique<Ramka_cisn>(dane));
-                        i=i+9+dlugosc;
-                        break;
-                    default:
-                        i=i+9+dlugosc;
-                        break;
-                }
-                continue;
-        }
-        
-    }
-    i++;
-}
-    wypisz_i_zapisz(gotowe_ramki);}
 
+std::vector<std::unique_ptr<Ramka>> gotowe_ramki;
+wypisz_i_zapisz(dekoder.pobierz_ramki());}

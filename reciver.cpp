@@ -3,6 +3,7 @@
 #include <fstream>
 #include <cstdint>
 #include <memory>
+#include <windows.h>
 class Ramka{
     protected:
     std::vector<uint8_t> ramka_;
@@ -145,14 +146,17 @@ class maszynastanow{
                 switch(gotowe[1]){
                     case(0x01):
                         gotowe_ramki.push_back(std::make_unique<Ramka_temp>(gotowe));
+                        gotowe_ramki.back()->wypisz(std::cout);
                         reset();
                         break;
                     case(0x02):
                         gotowe_ramki.push_back(std::make_unique<Ramka_wilg>(gotowe));
+                        gotowe_ramki.back()->wypisz(std::cout);
                         reset();
                         break;
                     case(0x03):
                        gotowe_ramki.push_back(std::make_unique<Ramka_cisn>(gotowe));
+                       gotowe_ramki.back()->wypisz(std::cout);
                         reset();
                         break;   
                 }
@@ -170,14 +174,44 @@ class maszynastanow{
 }
 
 };
-int main(){
-maszynastanow dekoder;
-std::ifstream strumien("test.bin", std::ios::binary);
-char c;
-std::vector<std::uint8_t> wczytane;
-while(strumien.get(c)){
-    dekoder.podaj_bajt(static_cast<uint8_t>(c));
-}
+int main() {
+    // 1. Otwórz port COM6 (prefiks "\\\\.\\" wymagany przez Windows dla portów COM)
+    HANDLE port = CreateFileA("\\\\.\\COM6", GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (port == INVALID_HANDLE_VALUE) {
+        std::cerr << "Nie moge otworzyc COM6 (upewnij sie, ze PuTTY jest zamkniete!)\n";
+        return 1;
+    }
 
-std::vector<std::unique_ptr<Ramka>> gotowe_ramki;
-wypisz_i_zapisz(dekoder.pobierz_ramki());}
+    // 2. Ustaw parametry transmisji (dokładnie te same co klikałeś w PuTTY!)
+    DCB dcb = {};
+    dcb.DCBlength = sizeof(dcb);
+    GetCommState(port, &dcb);
+    dcb.BaudRate = CBR_115200;  // prędkość 115200
+    dcb.ByteSize = 8;           // 8 bitów danych
+    dcb.StopBits = ONESTOPBIT;  // 1 bit stopu
+    dcb.Parity   = NOPARITY;    // brak bitu parzystości
+    SetCommState(port, &dcb);
+
+    // 3. Ustaw krótkie timeouty, żeby ReadFile nie wisiało w nieskończoność
+    COMMTIMEOUTS timeouts = {};
+    timeouts.ReadIntervalTimeout        = 50;
+    timeouts.ReadTotalTimeoutConstant   = 50;
+    timeouts.ReadTotalTimeoutMultiplier = 10;
+    SetCommTimeouts(port, &timeouts);
+
+    // 4. Pętla główna: czytaj bajty z USB i karm swoją maszynę stanów!
+    maszynastanow dekoder;
+    uint8_t buf[64];
+    DWORD przeczytano = 0;
+
+    std::cout << "Nasluchuje COM6... (Ctrl+C zeby przerwac)\n";
+    while (true) {
+        if (ReadFile(port, buf, sizeof(buf), &przeczytano, nullptr) && przeczytano > 0) {
+            for (DWORD i = 0; i < przeczytano; ++i) {
+                dekoder.podaj_bajt(buf[i]);
+            }
+        }
+    }
+
+    CloseHandle(port);
+}
